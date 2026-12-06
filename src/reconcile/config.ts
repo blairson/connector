@@ -26,11 +26,14 @@ export interface ReconcileConfig {
   treasury: string;
   glCode: string;
   alertUrl?: string;
+  range?: { from?: string; to?: string };
   stellar: { horizonUrl: string; passphrase: string; usdc: { code: string; issuer: string } };
   fineract: { baseUrl: string; tenant: string; user: string; password: string };
 }
 
-export function loadReconcileConfig(env: NodeJS.ProcessEnv = process.env): ReconcileConfig {
+export function loadReconcileConfig(env: NodeJS.ProcessEnv = process.env, range?: { from?: string; to?: string }): ReconcileConfig {
+  const valid = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
+  if ((range?.from && !valid(range.from)) || (range?.to && !valid(range.to)) || (range?.from && range?.to && range.from > range.to)) throw new ConfigError(["--from and --to must be valid YYYY-MM-DD dates in ascending order"]);
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
     // names the variable and the rule, never the value
@@ -43,6 +46,7 @@ export function loadReconcileConfig(env: NodeJS.ProcessEnv = process.env): Recon
     treasury: e.TREASURY_ADDRESS ?? Keypair.fromSecret(e.TREASURY_SECRET!).publicKey(),
     glCode: e.RECONCILE_GL_CODE,
     ...(e.RECONCILE_ALERT_URL ? { alertUrl: e.RECONCILE_ALERT_URL } : {}),
+    ...(range?.from || range?.to ? { range } : {}),
     stellar: { horizonUrl: e.HORIZON_URL ?? net.horizonUrl, passphrase: net.passphrase, usdc: { code: e.USDC_CODE, issuer: e.USDC_ISSUER } },
     fineract: { baseUrl: e.FINERACT_BASE_URL.replace(/\/+$/, ""), tenant: e.FINERACT_TENANT, user: e.FINERACT_USER, password: e.FINERACT_PASSWORD },
   };

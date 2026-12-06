@@ -19,7 +19,7 @@ import { sendReconcileAlert } from "../reconcile/alert.js";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
-const { values } = parseArgs({ options: { format: { type: "string", default: "text" }, out: { type: "string" }, "only-problems": { type: "boolean", default: false }, alert: { type: "boolean", default: false }, "explorer-url": { type: "string" } } });
+const { values } = parseArgs({ options: { format: { type: "string", default: "text" }, out: { type: "string" }, "only-problems": { type: "boolean", default: false }, alert: { type: "boolean", default: false }, "explorer-url": { type: "string" }, from: { type: "string" }, to: { type: "string" } } });
 if (!["text", "json", "csv", "html"].includes(values.format!)) {
   console.error("--format must be text, json, csv or html");
   process.exit(2);
@@ -27,7 +27,7 @@ if (!["text", "json", "csv", "html"].includes(values.format!)) {
 
 let config;
 try {
-  config = loadReconcileConfig();
+  config = loadReconcileConfig(process.env, { from: values.from, to: values.to });
 } catch (e) {
   console.error(e instanceof ConfigError ? e.message : e);
   process.exit(2);
@@ -42,12 +42,13 @@ try {
     treasury: config.treasury,
     usdc: new Asset(config.stellar.usdc.code, config.stellar.usdc.issuer),
     glCode: config.glCode,
+    range: config.range,
   });
-  const report = reconcile(g.input);
+  const report = reconcile(g.input, g.range);
   if (values.alert) await sendReconcileAlert(report, config.alertUrl);
-  const meta: ReportMeta = { generatedAt: new Date().toISOString(), treasury: config.treasury, glAccount: g.glAccount, ignoredTopups: g.ignoredTopups };
+  const meta: ReportMeta = { generatedAt: new Date().toISOString(), treasury: config.treasury, glAccount: g.glAccount, ignoredTopups: g.ignoredTopups, ...(g.range ? { range: g.range } : {}) };
   const output = values["only-problems"] && values.format !== "text" ? onlyProblems(report) : report;
-  const text = values.format === "json" ? toJson(output, meta) : values.format === "csv" ? toCsv(output) : values.format === "html" ? toHtml(output, meta, values["explorer-url"]) : toText(output, meta);
+  const text = values.format === "json" ? toJson(output, meta) : values.format === "csv" ? toCsv(output, meta) : values.format === "html" ? toHtml(output, meta, values["explorer-url"]) : toText(output, meta);
 
   if (values.out) {
     writeFileSync(values.out, text);

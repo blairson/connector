@@ -111,6 +111,7 @@ npm run reconcile -- --format json --only-problems # omit matched movements, ret
 npm run retry -- repayment 42                   # requeue a failed repayment
 npm run retry -- payout 7                       # wake a deferred failed payout
 npm run reconcile -- --format html --out report.html # add --explorer-url to use another transaction explorer
+npm run reconcile -- --from 2026-12-01 --to 2026-12-31
 ```
 
 Set `RECONCILE_EVERY_MINUTES` to a positive interval to store reconciliation runs automatically.
@@ -124,6 +125,11 @@ and `GET /admin/exceptions/:id`. Resolve an exception with
 `POST /admin/exceptions/:id/resolve` and JSON `{ "actor": "operator", "note": "reason" }`.
 `POST /admin/repayments/:id/retry` and `POST /admin/payouts/:id/retry` refuse
 completed work and use the same guards as the retry command.
+
+Reconciliation dates are inclusive UTC calendar days. Matching uses the complete history first;
+when either side of a matched pair is in the range, both sides appear together, even if the other
+side falls outside the range. This avoids treating a payment booked the next day as missing.
+
 
 It takes the same environment as the connector, but only needs the treasury's *public* address
 (`TREASURY_ADDRESS`, or it derives it from `TREASURY_SECRET`), and `RECONCILE_GL_CODE` for the Fineract GL
