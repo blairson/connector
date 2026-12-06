@@ -107,8 +107,23 @@ Fineract has no USDC currency, so loans are booked in USD at 1 to 1.
 npm run reconcile                              # readable summary
 npm run reconcile -- --format csv --out report.csv
 npm run reconcile -- --format json
+npm run reconcile -- --format json --only-problems # omit matched movements, retain full summary
+npm run retry -- repayment 42                   # requeue a failed repayment
+npm run retry -- payout 7                       # wake a deferred failed payout
 npm run reconcile -- --format html --out report.html # add --explorer-url to use another transaction explorer
 ```
+
+Set `RECONCILE_EVERY_MINUTES` to a positive interval to store reconciliation runs automatically.
+`RECONCILE_RETENTION_DAYS` controls pruning (default 90 days), and `RECONCILE_GL_CODE`
+chooses the treasury GL account. Set `ADMIN_TOKEN` to enable the authenticated
+`GET /admin/reconciliation/latest` endpoint; send it as a bearer token.
+Set `RECONCILE_ALERT_URL` to receive a JSON alert for discrepancies in scheduled runs.
+Use `npm run reconcile -- --alert` to send an alert from a manual run as well.
+With `ADMIN_TOKEN` set, send it as a bearer token to use `GET /admin/exceptions`
+and `GET /admin/exceptions/:id`. Resolve an exception with
+`POST /admin/exceptions/:id/resolve` and JSON `{ "actor": "operator", "note": "reason" }`.
+`POST /admin/repayments/:id/retry` and `POST /admin/payouts/:id/retry` refuse
+completed work and use the same guards as the retry command.
 
 It takes the same environment as the connector, but only needs the treasury's *public* address
 (`TREASURY_ADDRESS`, or it derives it from `TREASURY_SECRET`), and `RECONCILE_GL_CODE` for the Fineract GL
@@ -198,12 +213,16 @@ There is no screen for any of this yet, see [CONTRIBUTING](CONTRIBUTING.md) for 
 
 ## Limits
 
+- Fineract provides a distinct `recoverypayment` transaction for payments after a write-off
+  ([API documentation](https://fineract.apache.org/docs/legacy/index.html)). The connector's
+  normal repayment poster does not yet issue recovery payments; operators must handle these
+  payments in Fineract and reconcile them rather than assuming they were automatically booked.
+
 Worth knowing before you rely on it:
 
 - One treasury account and one currency (USD in Fineract, USDC on Stellar).
 - Run one instance. It has not been tested with several.
 - Repayment amounts must be exact in the loan currency's decimals, otherwise they are parked.
-- The loan's status is not set to closed when it is fully repaid.
 - `REPAYMENT` and `WRITEOFF` webhooks are stored and ignored. Repayments come from Stellar, and Fineract's
   repayment webhook can arrive without a loan id.
 - Savings accounts, write-offs and fiat cash-out through an anchor are not built.
