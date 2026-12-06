@@ -35,7 +35,8 @@ const schema = z.object({
 
   WEBHOOK_SECRET: z.string().regex(/^[A-Za-z0-9_-]{16,}$/, "must be 16+ characters of letters, digits, _ or -"),
   SAVINGS_ENABLED: z.enum(["true", "false"]).default("false"),
-});
+  SAVINGS_PAYMENT_TYPE_ID: z.coerce.number().int().positive().optional(),
+}).refine((e) => e.SAVINGS_ENABLED !== "true" || e.SAVINGS_PAYMENT_TYPE_ID !== undefined, { path: ["SAVINGS_PAYMENT_TYPE_ID"], message: "required when savings is enabled" });
 
 export type Config = {
   port: number;
@@ -56,6 +57,7 @@ export type Config = {
   repayments: { pollSeconds: number; startFrom: "now" | "beginning" };
   webhookSecret: string;
   savingsEnabled: boolean;
+  savingsPaymentTypeId?: number;
 };
 
 export class ConfigError extends Error {
@@ -92,6 +94,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     repayments: { pollSeconds: e.REPAYMENT_POLL_SECONDS, startFrom: e.REPAYMENT_START_FROM },
     webhookSecret: e.WEBHOOK_SECRET,
     savingsEnabled: e.SAVINGS_ENABLED === "true",
+    ...(e.SAVINGS_PAYMENT_TYPE_ID ? { savingsPaymentTypeId: e.SAVINGS_PAYMENT_TYPE_ID } : {}),
   };
 }
 

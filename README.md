@@ -88,7 +88,8 @@ http://<connector host>:3000/webhooks/fineract/<WEBHOOK_SECRET>/
 
 Savings deposits require Fineract 1.15 or later, which supports unique external IDs on
 savings transactions. The demo's default 1.12.1 image must be upgraded first. Set
-`SAVINGS_ENABLED=true` only after upgrading, and subscribe the webhook to
+`SAVINGS_ENABLED=true` only after upgrading, set `SAVINGS_PAYMENT_TYPE_ID` to the
+institution's Fineract payment type for these deposits, and subscribe the webhook to
 `SAVINGSACCOUNT:ACTIVATE`. Activated USD savings accounts use the high bit of the
 Stellar muxed ID, so loan 5 and savings account 5 have different addresses. Deposits
 are posted with the Stellar operation ID as the Fineract transaction external ID;

@@ -32,6 +32,7 @@ describe.skipIf(!TEST_DATABASE_URL)("savings deposits", () => {
     const event = { id: 1, entity: "SAVINGSACCOUNT", action: "ACTIVATE", attempts: 1, payload: { response: { resourceId: 5 } } };
     await activate(event); await activate(event);
     expect(notes).toHaveLength(1);
+    expect(api.mock.calls.some(([method, path]) => method === "POST" && path === "/savings/5/notes")).toBe(true);
     const loanAddress = muxedAddressForLoan(treasury, 5), savingsAddress = muxedAddressForSavings(treasury, 5);
     await db.pool.query("insert into loans (fineract_loan_id, fineract_client_id, status, borrower_address, muxed_address, principal) values (5, 8, 'disbursed', $1, $2, 5)", [borrower, loanAddress]);
     const p: IncomingPayment = { operationId: "savings-1", cursor: "1", kind: "payment", txHash: "hash", from: borrower, to: treasury, muxedId: savingsMuxedId(5).toString(), toMuxed: savingsAddress, assetCode: "USDC", assetIssuer: issuer, amount: "5.0000000", paidAt: new Date("2026-01-01T00:00:00Z") };
@@ -39,22 +40,22 @@ describe.skipIf(!TEST_DATABASE_URL)("savings deposits", () => {
     expect(await ingest(db.pool, deps, p)).toBe(true);
     expect(await ingest(db.pool, deps, p)).toBe(false);
     await ingest(db.pool, deps, { ...p, operationId: "loan-1", muxedId: "5", toMuxed: loanAddress });
-    await postSavingsDeposits({ pool: db.pool, fineract: fineract as never });
-    await postSavingsDeposits({ pool: db.pool, fineract: fineract as never });
+    await postSavingsDeposits({ pool: db.pool, fineract: fineract as never, paymentTypeId: 1 });
+    await postSavingsDeposits({ pool: db.pool, fineract: fineract as never, paymentTypeId: 1 });
     expect((await db.pool.query("select status, fineract_transaction_id from savings_deposits")).rows).toEqual([{ status: "posted", fineract_transaction_id: "99" }]);
     expect((await db.pool.query("select fineract_loan_id from repayments")).rows[0].fineract_loan_id).toBe("5");
     const deposits = api.mock.calls.filter((call) => call[0] === "POST" && call[1].endsWith("/transactions"));
     expect(deposits).toHaveLength(1);
-    expect(deposits[0]![2]).toMatchObject({ body: { externalId: "stellar-savings-1" } });
+    expect(deposits[0]![2]).toMatchObject({ body: { externalId: "stellar-savings-1", paymentTypeId: 1 } });
   });
 
   it("checks an uncertain successful deposit before retrying", async () => {
     await db.pool.query("insert into savings_accounts (fineract_savings_id, fineract_client_id, borrower_address, muxed_address) values (6, 8, $1, $2)", [borrower, muxedAddressForSavings(treasury, 6)]);
     await db.pool.query("insert into savings_deposits (stellar_operation_id, stellar_tx_hash, fineract_savings_id, amount, paid_at) values ('uncertain', 'hash', 6, 1, now())");
     const request = vi.fn(async (method: string) => { if (method === "POST") throw new Error("response lost"); return { id: 123 }; });
-    await postSavingsDeposits({ pool: db.pool, fineract: { request } as never });
+    await postSavingsDeposits({ pool: db.pool, fineract: { request } as never, paymentTypeId: 1 });
     await db.pool.query("update savings_deposits set next_attempt_at = now() where stellar_operation_id = 'uncertain'");
-    await postSavingsDeposits({ pool: db.pool, fineract: { request } as never });
+    await postSavingsDeposits({ pool: db.pool, fineract: { request } as never, paymentTypeId: 1 });
     expect((await db.pool.query("select status, fineract_transaction_id from savings_deposits where stellar_operation_id = 'uncertain'")).rows[0]).toEqual({ status: "posted", fineract_transaction_id: "123" });
     expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
   });
@@ -63,7 +64,7 @@ describe.skipIf(!TEST_DATABASE_URL)("savings deposits", () => {
     await db.pool.query("insert into savings_accounts (fineract_savings_id, fineract_client_id, borrower_address, muxed_address) values (7, 8, $1, $2)", [borrower, muxedAddressForSavings(treasury, 7)]);
     await db.pool.query("insert into savings_deposits (stellar_operation_id, stellar_tx_hash, fineract_savings_id, amount, paid_at) values ('precision', 'hash', 7, 1.001, now())");
     const request = vi.fn();
-    await postSavingsDeposits({ pool: db.pool, fineract: { request } as never });
+    await postSavingsDeposits({ pool: db.pool, fineract: { request } as never, paymentTypeId: 1 });
     expect((await db.pool.query("select status, error from savings_deposits where stellar_operation_id = 'precision'")).rows[0]).toEqual({ status: "failed", error: "amount is not exact to two decimals" });
     expect(request).not.toHaveBeenCalled();
   });

@@ -35,8 +35,8 @@ export function createSavingsActivationHandler(d: { pool: Pool; fineract: Pick<F
       const { rows } = await client.query("select muxed_address, note_posted_at from savings_accounts where fineract_savings_id = $1 for update", [id]);
       if (!rows[0].note_posted_at) {
         const note = `Kopesha savings deposit address: ${rows[0].muxed_address}`;
-        const notes = await d.fineract.request<{ note?: string }[]>("GET", `/savingsaccounts/${id}/notes`);
-        if (!notes.some((n) => n.note === note)) await d.fineract.request("POST", `/savingsaccounts/${id}/notes`, { body: { note } });
+        const notes = await d.fineract.request<{ note?: string }[]>("GET", `/savings/${id}/notes`);
+        if (!notes.some((n) => n.note === note)) await d.fineract.request("POST", `/savings/${id}/notes`, { body: { note } });
         await client.query("update savings_accounts set note_posted_at = now() where fineract_savings_id = $1", [id]);
       }
       await client.query("commit");
@@ -48,7 +48,7 @@ export function createSavingsActivationHandler(d: { pool: Pool; fineract: Pick<F
 }
 
 /** Fineract 1.15+ uniquely enforces external IDs for savings transactions. */
-export async function postSavingsDeposits(d: { pool: Pool; fineract: Pick<FineractClient, "request"> }): Promise<void> {
+export async function postSavingsDeposits(d: { pool: Pool; fineract: Pick<FineractClient, "request">; paymentTypeId: number }): Promise<void> {
   for (;;) {
     const { rows } = await d.pool.query(`update savings_deposits set post_attempts = post_attempts + 1,
       next_attempt_at = now() + interval '60 seconds', updated_at = now()
@@ -73,7 +73,7 @@ export async function postSavingsDeposits(d: { pool: Pool; fineract: Pick<Finera
         }
       }
       // Replace with @kopesha/fineract's savings deposit helper when available.
-      const result = await d.fineract.request<{ resourceId: number }>("POST", `/savingsaccounts/${row.fineract_savings_id}/transactions`, { query: { command: "deposit" }, body: { transactionDate: formatFineractDate(row.paid_at), transactionAmount: amount, dateFormat: DATE_FORMAT, locale: LOCALE, externalId } });
+      const result = await d.fineract.request<{ resourceId: number }>("POST", `/savingsaccounts/${row.fineract_savings_id}/transactions`, { query: { command: "deposit" }, body: { transactionDate: formatFineractDate(row.paid_at), transactionAmount: amount, dateFormat: DATE_FORMAT, locale: LOCALE, externalId, paymentTypeId: d.paymentTypeId } });
       await d.pool.query("update savings_deposits set status = 'posted', fineract_transaction_id = $2, error = null, updated_at = now() where id = $1", [row.id, result.resourceId]);
     } catch {
       await d.pool.query("update savings_deposits set status = case when post_attempts >= 6 then 'failed' else 'received' end, error = 'Fineract deposit could not be confirmed', updated_at = now() where id = $1", [row.id]);

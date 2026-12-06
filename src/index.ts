@@ -68,7 +68,7 @@ const repayments = createLoop(
   async () => {
     await pollRepayments({ pool, stellar, treasury, usdc: loanDeps.usdc, startFrom: config.repayments.startFrom });
     await postRepayments({ pool, fineract });
-    if (config.savingsEnabled) await postSavingsDeposits({ pool, fineract });
+    if (config.savingsEnabled) await postSavingsDeposits({ pool, fineract, paymentTypeId: config.savingsPaymentTypeId! });
   },
   config.repayments.pollSeconds * 1000,
   (e) => app.log.error(e, "repayment poll failed"),
