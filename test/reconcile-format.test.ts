@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadReconcileConfig } from "../src/reconcile/config.js";
 import { ConfigError } from "../src/config.js";
-import { csvCell, toCsv, toJson, toText, type ReportMeta } from "../src/reconcile/format.js";
+import { csvCell, onlyProblems, toCsv, toHtml, toJson, toText, type ReportMeta } from "../src/reconcile/format.js";
 import type { Report } from "../src/reconcile/types.js";
 import { Keypair } from "@kopesha/stellar";
 
@@ -88,6 +88,42 @@ describe("toJson", () => {
   });
 });
 
+describe("onlyProblems", () => {
+  it("filters matched rows in JSON and CSV while preserving the full summary", () => {
+    const filtered = onlyProblems(report);
+    const json = JSON.parse(toJson(filtered, meta));
+    expect(json.summary).toEqual(report.summary);
+    expect(json.items).toHaveLength(2);
+    expect(json.items.every((item: { status: string }) => item.status !== "matched")).toBe(true);
+    expect(toCsv(filtered).split("\n").filter((line) => line.startsWith("matched,"))).toHaveLength(0);
+    expect(report.items).toHaveLength(3);
+    expect(onlyProblems({ ...report, items: [report.items[0]!] }).items).toEqual([]);
+  });
+});
+
+describe("toHtml", () => {
+  it("escapes untrusted data and includes offline styles and transaction links", () => {
+    const bad = '<img src=x onerror=alert(1)>';
+    const evil: Report = { ...report, items: [{ ...report.items[2]!, note: bad, fineract: { transactionId: "1", amount: "1", date: "2026-01-01", externalId: bad } }] };
+    const page = toHtml(evil, meta);
+    expect(page).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(page).not.toContain(bad);
+    expect(page).not.toMatch(/<(script|img|link)\b/i);
+    expect(page).toContain(`https://stellar.expert/explorer/testnet/tx/${"b".repeat(64)}`);
+    expect(toHtml(evil, meta, "https://example.com/tx")).toContain("https://example.com/tx/");
+    expect(() => toHtml(evil, meta, "javascript:alert(1)")).toThrow(/Invalid explorer/);
+
+  });
+});
+
+it("includes the requested period in text, CSV and JSON", () => {
+  const dated = { ...meta, range: { from: "2026-12-01", to: "2026-12-31" } };
+  expect(toText(report, dated)).toContain("UTC range: 2026-12-01 to 2026-12-31");
+  expect(toCsv(report, dated)).toContain("2026-12-01,2026-12-31");
+  expect(JSON.parse(toJson(report, dated)).range).toEqual(dated.range);
+
+});
+
 describe("loadReconcileConfig", () => {
   const issuer = Keypair.random().publicKey();
   const base = { DATABASE_URL: "postgres://x", USDC_ISSUER: issuer };
@@ -118,5 +154,11 @@ describe("loadReconcileConfig", () => {
 
   it("rejects a bad issuer", () => {
     expect(() => loadReconcileConfig({ ...base, USDC_ISSUER: "GNOPE", TREASURY_ADDRESS: Keypair.random().publicKey() })).toThrow(ConfigError);
+  });
+
+  it("rejects invalid and reversed periods", () => {
+    const env = { ...base, TREASURY_ADDRESS: Keypair.random().publicKey() };
+    expect(() => loadReconcileConfig(env, { from: "2026-02-30" })).toThrow(ConfigError);
+    expect(() => loadReconcileConfig(env, { from: "2026-12-02", to: "2026-12-01" })).toThrow(ConfigError);
   });
 });

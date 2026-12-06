@@ -49,6 +49,9 @@ export function createSavingsActivationHandler(d: { pool: Pool; fineract: Pick<F
 
 /** Fineract 1.15+ uniquely enforces external IDs for savings transactions. */
 export async function postSavingsDeposits(d: { pool: Pool; fineract: Pick<FineractClient, "request">; paymentTypeId: number }): Promise<void> {
+  // A worker may have stopped after claiming its final attempt. Once its lease expires,
+  // surface the uncertain outcome for operator investigation instead of leaving it pending forever.
+  await d.pool.query("update savings_deposits set status = 'failed', error = 'Fineract deposit could not be confirmed', updated_at = now() where status = 'received' and post_attempts >= 6 and next_attempt_at <= now()");
   for (;;) {
     const { rows } = await d.pool.query(`update savings_deposits set post_attempts = post_attempts + 1,
       next_attempt_at = now() + interval '60 seconds', updated_at = now()

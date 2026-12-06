@@ -60,6 +60,15 @@ describe.skipIf(!TEST_DATABASE_URL)("savings deposits", () => {
     expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
   });
 
+  it("marks an abandoned final attempt for investigation after its lease expires", async () => {
+    await db.pool.query("insert into savings_accounts (fineract_savings_id, fineract_client_id, borrower_address, muxed_address) values (9, 8, $1, $2)", [borrower, muxedAddressForSavings(treasury, 9)]);
+    await db.pool.query("insert into savings_deposits (stellar_operation_id, stellar_tx_hash, fineract_savings_id, amount, paid_at, post_attempts, next_attempt_at) values ('abandoned', 'hash', 9, 1, now(), 6, now() - interval '1 minute')");
+    const request = vi.fn();
+    await postSavingsDeposits({ pool: db.pool, fineract: { request } as never, paymentTypeId: 1 });
+    expect((await db.pool.query("select status, error from savings_deposits where stellar_operation_id = 'abandoned'")).rows[0]).toEqual({ status: "failed", error: "Fineract deposit could not be confirmed" });
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("refuses a deposit amount Fineract would round", async () => {
     await db.pool.query("insert into savings_accounts (fineract_savings_id, fineract_client_id, borrower_address, muxed_address) values (7, 8, $1, $2)", [borrower, muxedAddressForSavings(treasury, 7)]);
     await db.pool.query("insert into savings_deposits (stellar_operation_id, stellar_tx_hash, fineract_savings_id, amount, paid_at) values ('precision', 'hash', 7, 1.001, now())");
