@@ -110,6 +110,7 @@ npm run reconcile -- --format json
 npm run reconcile -- --format json --only-problems # omit matched movements, retain full summary
 npm run retry -- repayment 42                   # requeue a failed repayment
 npm run retry -- payout 7                       # wake a deferred failed payout
+npm run reconcile -- --format html --out report.html # add --explorer-url to use another transaction explorer
 ```
 
 Set `RECONCILE_EVERY_MINUTES` to a positive interval to store reconciliation runs automatically.

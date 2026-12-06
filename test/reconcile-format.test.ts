@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadReconcileConfig } from "../src/reconcile/config.js";
 import { ConfigError } from "../src/config.js";
-import { csvCell, onlyProblems, toCsv, toJson, toText, type ReportMeta } from "../src/reconcile/format.js";
+import { csvCell, onlyProblems, toCsv, toHtml, toJson, toText, type ReportMeta } from "../src/reconcile/format.js";
 import type { Report } from "../src/reconcile/types.js";
 import { Keypair } from "@kopesha/stellar";
 
@@ -98,6 +98,21 @@ describe("onlyProblems", () => {
     expect(toCsv(filtered).split("\n").filter((line) => line.startsWith("matched,"))).toHaveLength(0);
     expect(report.items).toHaveLength(3);
     expect(onlyProblems({ ...report, items: [report.items[0]!] }).items).toEqual([]);
+  });
+});
+
+describe("toHtml", () => {
+  it("escapes untrusted data and includes offline styles and transaction links", () => {
+    const bad = '<img src=x onerror=alert(1)>';
+    const evil: Report = { ...report, items: [{ ...report.items[2]!, note: bad, fineract: { transactionId: "1", amount: "1", date: "2026-01-01", externalId: bad } }] };
+    const page = toHtml(evil, meta);
+    expect(page).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(page).not.toContain(bad);
+    expect(page).not.toMatch(/<(script|img|link)\b/i);
+    expect(page).toContain(`https://stellar.expert/explorer/testnet/tx/${"b".repeat(64)}`);
+    expect(toHtml(evil, meta, "https://example.com/tx")).toContain("https://example.com/tx/");
+    expect(() => toHtml(evil, meta, "javascript:alert(1)")).toThrow(/Invalid explorer/);
+
   });
 });
 
